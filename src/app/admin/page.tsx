@@ -29,6 +29,18 @@ import { BottomSheet } from "@/components/BottomSheet";
 import { OrderStepper } from "@/components/OrderStepper";
 import { SparkMark } from "@/components/SparkMark";
 import { formatMoney, formatShortDate, generateSku } from "@/lib/format";
+import {
+  apiDeleteUser,
+  apiLoadDashboard,
+  apiLogout,
+  apiMe,
+  apiSaveProduct,
+  apiSaveSettings,
+  apiSaveUser,
+  apiToggleProduct,
+  apiToggleUser,
+  apiUpdateOrderStatus,
+} from "@/lib/clientApi";
 import type {
   Order,
   OrderStatus,
@@ -136,28 +148,18 @@ export default function AdminPage() {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const meRes = await fetch("/api/auth/me");
-      if (!meRes.ok) {
+      const user = await apiMe();
+      if (!user || user.role !== "Admin") {
         router.replace("/");
         return;
       }
-      const meJson = await meRes.json();
-      if (!meJson.user || meJson.user.role !== "Admin") {
-        router.replace("/");
-        return;
-      }
-      setMe(meJson.user);
+      setMe(user);
 
-      const [pRes, uRes, oRes, sRes] = await Promise.all([
-        fetch("/api/products"),
-        fetch("/api/users"),
-        fetch("/api/orders"),
-        fetch("/api/settings"),
-      ]);
-      if (pRes.ok) setProducts(await pRes.json());
-      if (uRes.ok) setUsers(await uRes.json());
-      if (oRes.ok) setOrders(await oRes.json());
-      if (sRes.ok) setSettings(await sRes.json());
+      const data = await apiLoadDashboard();
+      setProducts(data.products);
+      setUsers(data.users);
+      setOrders(data.orders);
+      setSettings(data.settings);
     } catch {
       showToast("err", "Failed to load data");
     } finally {
@@ -170,7 +172,7 @@ export default function AdminPage() {
   }, [loadAll]);
 
   const logout = async () => {
-    await fetch("/api/auth/logout", { method: "POST" });
+    await apiLogout();
     router.replace("/");
   };
 
@@ -300,27 +302,19 @@ export default function AdminPage() {
 
     setSaving(true);
     try {
-      const url = productDraft.id
-        ? `/api/products/${productDraft.id}`
-        : "/api/products";
-      const res = await fetch(url, {
-        method: productDraft.id ? "PUT" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: productDraft.name.trim(),
-          sku: productDraft.sku.trim().toUpperCase(),
-          category: productDraft.category.trim(),
-          price,
-          cost_price: Number.isFinite(cost) ? cost : 0,
-          stock: Number.isFinite(stock) ? stock : 0,
-          min_stock: Number.isFinite(minStock) ? minStock : 20,
-          unit: productDraft.unit.trim() || "pcs",
-          active: productDraft.active,
-        }),
+      const res = await apiSaveProduct(productDraft.id, {
+        name: productDraft.name.trim(),
+        sku: productDraft.sku.trim().toUpperCase(),
+        category: productDraft.category.trim(),
+        price,
+        cost_price: Number.isFinite(cost) ? cost : 0,
+        stock: Number.isFinite(stock) ? stock : 0,
+        min_stock: Number.isFinite(minStock) ? minStock : 20,
+        unit: productDraft.unit.trim() || "pcs",
+        active: productDraft.active,
       });
-      const data = await res.json();
       if (!res.ok) {
-        setFormError(data.error || "Could not save product");
+        setFormError(res.error || "Could not save product");
         return;
       }
       setProductDraft(null);
@@ -335,14 +329,9 @@ export default function AdminPage() {
 
   const toggleProductActive = async (p: Product) => {
     try {
-      const res = await fetch(`/api/products/${p.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ active: !p.active }),
-      });
+      const res = await apiToggleProduct(p.id, !p.active);
       if (!res.ok) {
-        const d = await res.json();
-        showToast("err", d.error || "Update failed");
+        showToast("err", res.error || "Update failed");
         return;
       }
       setProducts((prev) =>
@@ -374,20 +363,14 @@ export default function AdminPage() {
 
     setSaving(true);
     try {
-      const url = userDraft.id ? `/api/users/${userDraft.id}` : "/api/users";
-      const res = await fetch(url, {
-        method: userDraft.id ? "PUT" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: userDraft.name.trim(),
-          role: userDraft.role,
-          pin_code: userDraft.pin_code || undefined,
-          active: userDraft.active,
-        }),
+      const res = await apiSaveUser(userDraft.id, {
+        name: userDraft.name.trim(),
+        role: userDraft.role,
+        pin_code: userDraft.pin_code || undefined,
+        active: userDraft.active,
       });
-      const data = await res.json();
       if (!res.ok) {
-        setFormError(data.error || "Could not save user");
+        setFormError(res.error || "Could not save user");
         return;
       }
       setUserDraft(null);
@@ -402,18 +385,14 @@ export default function AdminPage() {
 
   const toggleUserActive = async (u: PublicStaffUser) => {
     try {
-      const res = await fetch(`/api/users/${u.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ active: !u.active }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        showToast("err", data.error || "Could not update user");
+      const res = await apiToggleUser(u.id, !u.active);
+      if (!res.ok || !res.data) {
+        showToast("err", res.error || "Could not update user");
         return;
       }
-      setUsers((prev) => prev.map((x) => (x.id === u.id ? data : x)));
-      showToast("ok", data.active ? "User enabled" : "User disabled");
+      const updated = res.data;
+      setUsers((prev) => prev.map((x) => (x.id === u.id ? updated : x)));
+      showToast("ok", updated.active ? "User enabled" : "User disabled");
     } catch {
       showToast("err", "Network error");
     }
@@ -422,10 +401,9 @@ export default function AdminPage() {
   const deleteUser = async (u: PublicStaffUser) => {
     setSaving(true);
     try {
-      const res = await fetch(`/api/users/${u.id}`, { method: "DELETE" });
-      const data = await res.json();
+      const res = await apiDeleteUser(u.id, me?.id);
       if (!res.ok) {
-        showToast("err", data.error || "Could not delete user");
+        showToast("err", res.error || "Could not delete user");
         setConfirmDeleteUser(null);
         return;
       }
@@ -443,18 +421,14 @@ export default function AdminPage() {
   const updateOrderStatus = async (order: Order, status: OrderStatus) => {
     setSaving(true);
     try {
-      const res = await fetch(`/api/orders/${order.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        showToast("err", data.error || "Could not update order");
+      const res = await apiUpdateOrderStatus(order.id, status);
+      if (!res.ok || !res.data) {
+        showToast("err", res.error || "Could not update order");
         return;
       }
-      setOrders((prev) => prev.map((o) => (o.id === order.id ? data : o)));
-      setSelectedOrder(data);
+      const updated = res.data;
+      setOrders((prev) => prev.map((o) => (o.id === order.id ? updated : o)));
+      setSelectedOrder(updated);
       showToast("ok", `Order ${order.order_number} marked ${status}`);
     } catch {
       showToast("err", "Network error");
@@ -469,17 +443,12 @@ export default function AdminPage() {
     setFormError("");
     setSaving(true);
     try {
-      const res = await fetch("/api/settings", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(settingsDraft),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setFormError(data.error || "Could not save settings");
+      const res = await apiSaveSettings(settingsDraft);
+      if (!res.ok || !res.data) {
+        setFormError(res.error || "Could not save settings");
         return;
       }
-      setSettings(data);
+      setSettings(res.data);
       setSettingsOpen(false);
       showToast("ok", "Store settings saved");
     } catch {

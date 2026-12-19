@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Delete, ShieldCheck } from "lucide-react";
 import { SparkMark } from "@/components/SparkMark";
+import { apiLogin, apiMe } from "@/lib/clientApi";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -13,10 +14,9 @@ export default function LoginPage() {
   const [checking, setChecking] = useState(true);
 
   useEffect(() => {
-    fetch("/api/auth/me")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data?.user?.role === "Admin") {
+    apiMe()
+      .then((user) => {
+        if (user?.role === "Admin") {
           router.replace("/admin");
         } else {
           setChecking(false);
@@ -31,20 +31,15 @@ export default function LoginPage() {
       setLoading(true);
       setError("");
       try {
-        const res = await fetch("/api/auth", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ pin: value }),
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          setError(data.error || "Invalid PIN");
+        const result = await apiLogin(value);
+        if (!result.ok || !result.user) {
+          setError(result.error || "Invalid PIN");
           setPin("");
           setLoading(false);
           return;
         }
-        if (data.user.role !== "Admin") {
-          setError("Signed in as " + data.user.role + ". Admin PIN required for Admin Panel.");
+        if (result.user.role !== "Admin") {
+          setError("Signed in as " + result.user.role + ". Admin PIN required for Admin Panel.");
           setPin("");
           setLoading(false);
           return;
