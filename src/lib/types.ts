@@ -5,6 +5,9 @@ export interface Product {
   sku: string;
   name: string;
   category: string;
+  spec?: string;
+  godown?: string;
+  bin?: string;
   price: number;
   cost_price: number;
   stock: number;
@@ -34,6 +37,7 @@ export interface OrderItem {
   product_id: string;
   sku: string;
   name: string;
+  unit?: string;
   price: number;
   quantity: number;
 }
@@ -56,6 +60,50 @@ export interface Order {
   paid_at?: string;
 }
 
+export type RequisitionStatus =
+  | "requested"
+  | "picking"
+  | "dispatched"
+  | "received";
+
+export interface WarehouseRequisition {
+  id: string;
+  req_number: string;
+  source_warehouse: string;
+  destination: string;
+  priority: "Standard" | "Urgent";
+  requested_by: string;
+  notes?: string;
+  items: OrderItem[];
+  total_units: number;
+  estimated_value: number;
+  status: RequisitionStatus;
+  created_at: string;
+}
+
+export type ProformaStatus = "draft" | "issued" | "converted";
+
+export interface ProformaInvoice {
+  id: string;
+  proforma_number: string;
+  customer_name: string;
+  customer_tin?: string;
+  customer_contact?: string;
+  payment_terms: string;
+  valid_days: number;
+  valid_until: string;
+  prepared_by: string;
+  notes?: string;
+  items: OrderItem[];
+  subtotal: number;
+  include_vat: boolean;
+  vat_rate: number;
+  vat_amount: number;
+  total: number;
+  status: ProformaStatus;
+  created_at: string;
+}
+
 export interface StoreSettings {
   store_name: string;
   branch_name: string;
@@ -69,5 +117,7 @@ export interface Database {
   products: Product[];
   users: StaffUserRecord[];
   orders: Order[];
+  requisitions: WarehouseRequisition[];
+  proformas: ProformaInvoice[];
   settings: StoreSettings;
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
@@ -9,6 +10,7 @@ import {
   ChevronDown,
   ChevronRight,
   Download,
+  FileText,
   Home,
   LogOut,
   Package,
@@ -23,6 +25,7 @@ import {
   Store,
   Trash2,
   UserCircle,
+  Warehouse,
   X,
 } from "lucide-react";
 import { BottomSheet } from "@/components/BottomSheet";
@@ -541,6 +544,23 @@ export default function AdminPage() {
           </div>
         </div>
 
+        {/* 2-Page Linked Switcher Bar */}
+        <div className="px-4 pb-2">
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-full bg-wm-blueDark/60">
+            <span className="h-8 rounded-full bg-white text-wm-blue text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm">
+              <Shield size={13} />
+              Admin Panel
+            </span>
+            <Link
+              href="/hardware"
+              className="h-8 rounded-full text-xs font-semibold text-blue-100 flex items-center justify-center gap-1.5 active:bg-white/10"
+            >
+              <Warehouse size={13} />
+              Internal Ops
+            </Link>
+          </div>
+        </div>
+
         {/* White Pill Search Bar (Walmart Signature) */}
         <div className="px-4 pb-2.5">
           <div className="flex items-center bg-white rounded-full h-11 px-3.5 shadow-sm">
@@ -610,6 +630,30 @@ export default function AdminPage() {
         ) : tab === "overview" ? (
           /* ================= OVERVIEW TAB ================= */
           <>
+            {/* Internal Operations Quick-Launch Card */}
+            <Link
+              href="/hardware"
+              className="block rounded-2xl bg-gradient-to-r from-wm-blue to-wm-blueDark text-white p-3.5 shadow-card active:scale-[0.99] transition-transform"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-full bg-white/15 flex items-center justify-center shrink-0">
+                    <Warehouse size={18} className="text-wm-yellow" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-extrabold leading-tight">
+                      Internal Hardware Operations
+                    </p>
+                    <p className="text-[11px] text-blue-100 mt-0.5 flex items-center gap-1">
+                      <FileText size={11} className="text-wm-yellow shrink-0" />
+                      Order from Warehouse · Generate Proforma Invoice
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight size={18} className="text-blue-100 shrink-0" />
+              </div>
+            </Link>
+
             {/* Yellow Walmart-style Alert Banner */}
             {(lowStockProducts.length > 0 || pendingOrders.length > 0) && (
               <div className="rounded-2xl bg-wm-yellowSoft border border-amber-200 px-3.5 py-3 flex items-center justify-between gap-3">

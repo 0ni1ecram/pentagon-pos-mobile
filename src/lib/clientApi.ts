@@ -1,16 +1,28 @@
 "use client";
 
+import {
+  SEED_ORDERS,
+  SEED_PRODUCTS,
+  SEED_PROFORMAS,
+  SEED_REQUISITIONS,
+  SEED_SETTINGS,
+} from "./seedData";
 import type {
   Order,
+  OrderItem,
   OrderStatus,
   Product,
+  ProformaInvoice,
+  ProformaStatus,
   PublicStaffUser,
+  RequisitionStatus,
   Role,
   StoreSettings,
+  WarehouseRequisition,
 } from "./types";
 
 const IS_STATIC = process.env.NEXT_PUBLIC_STATIC_EXPORT === "true";
-const DB_KEY = "pentagon_pos_static_db_v1";
+const DB_KEY = "pentagon_pos_static_db_v2";
 const SESSION_KEY = "pentagon_pos_static_session_v1";
 
 interface StaticUser extends PublicStaffUser {
@@ -21,11 +33,12 @@ interface StaticDb {
   products: Product[];
   users: StaticUser[];
   orders: Order[];
+  requisitions: WarehouseRequisition[];
+  proformas: ProformaInvoice[];
   settings: StoreSettings;
 }
 
 function simplePinSig(pin: string): string {
-  // Deterministic non-plaintext signature for static demo mode
   let h = 2166136261;
   const s = `pentagon-pos:${pin}`;
   for (let i = 0; i < s.length; i++) {
@@ -37,102 +50,28 @@ function simplePinSig(pin: string): string {
 
 function seedStaticDb(): StaticDb {
   return {
-    settings: {
-      store_name: "Pentagon POS",
-      branch_name: "Main Hardware Branch",
-      currency: "Tsh",
-      vat_rate: 18,
-      include_vat_default: true,
-      low_stock_threshold: 50,
-    },
+    settings: { ...SEED_SETTINGS },
     users: [
       { id: "u1", name: "Admin", role: "Admin", pin_sig: simplePinSig("1234"), active: true, created_at: "2026-07-01T08:00:00.000Z" },
       { id: "u2", name: "Cashier", role: "Cashier", pin_sig: simplePinSig("2345"), active: true, created_at: "2026-07-02T08:00:00.000Z" },
       { id: "u3", name: "Sales", role: "SalesPerson", pin_sig: simplePinSig("3456"), active: true, created_at: "2026-07-03T08:00:00.000Z" },
     ],
-    products: [
-      { id: "p1", sku: "BOLT-M10-50", name: "Hex Bolt M10 × 50mm", category: "Bolts", price: 2.5, cost_price: 1.6, stock: 1200, min_stock: 150, unit: "pcs", active: true },
-      { id: "p2", sku: "BOLT-M10-75", name: "Hex Bolt M10 × 75mm", category: "Bolts", price: 3.0, cost_price: 1.95, stock: 42, min_stock: 100, unit: "pcs", active: true },
-      { id: "p3", sku: "BOLT-M12-50", name: "Hex Bolt M12 × 50mm", category: "Bolts", price: 3.5, cost_price: 2.2, stock: 840, min_stock: 100, unit: "pcs", active: true },
-      { id: "p4", sku: "BOLT-M12-75", name: "Hex Bolt M12 × 75mm", category: "Bolts", price: 4.0, cost_price: 2.6, stock: 310, min_stock: 80, unit: "pcs", active: true },
-      { id: "p5", sku: "NUT-M10-ZN", name: "Hex Nut M10 Zinc Plated", category: "Nuts", price: 0.5, cost_price: 0.25, stock: 2400, min_stock: 200, unit: "pcs", active: true },
-      { id: "p6", sku: "NUT-M12-ZN", name: "Hex Nut M12 Zinc Plated", category: "Nuts", price: 0.75, cost_price: 0.4, stock: 1850, min_stock: 200, unit: "pcs", active: true },
-      { id: "p7", sku: "WASH-M10-FT", name: "Flat Washer M10", category: "Washers", price: 0.25, cost_price: 0.12, stock: 3200, min_stock: 300, unit: "pcs", active: true },
-      { id: "p8", sku: "WASH-M12-FT", name: "Flat Washer M12", category: "Washers", price: 0.35, cost_price: 0.18, stock: 1900, min_stock: 300, unit: "pcs", active: true },
-      { id: "p9", sku: "WASH-M10-SP", name: "Spring Washer M10", category: "Washers", price: 0.3, cost_price: 0.15, stock: 28, min_stock: 100, unit: "pcs", active: true },
-      { id: "p10", sku: "WASH-M12-SP", name: "Spring Washer M12", category: "Washers", price: 0.4, cost_price: 0.2, stock: 740, min_stock: 100, unit: "pcs", active: true },
-      { id: "p11", sku: "ROD-TH-M10-1M", name: "Threaded Rod M10 × 1m", category: "Rods", price: 8.5, cost_price: 5.8, stock: 95, min_stock: 30, unit: "bar", active: true },
-      { id: "p12", sku: "ROD-TH-M12-1M", name: "Threaded Rod M12 × 1m", category: "Rods", price: 12.0, cost_price: 8.2, stock: 18, min_stock: 30, unit: "bar", active: true },
-      { id: "p13", sku: "ANCH-SL-M10", name: "Sleeve Anchor M10", category: "Anchors", price: 1.8, cost_price: 1.05, stock: 460, min_stock: 80, unit: "pcs", active: true },
-      { id: "p14", sku: "ANCH-SL-M12", name: "Sleeve Anchor M12", category: "Anchors", price: 2.2, cost_price: 1.3, stock: 290, min_stock: 80, unit: "pcs", active: true },
-      { id: "p15", sku: "SCR-WD-4X30", name: "Wood Screw 4 × 30mm", category: "Screws", price: 0.1, cost_price: 0.05, stock: 5000, min_stock: 500, unit: "pcs", active: true },
-      { id: "p16", sku: "SCR-WD-5X50", name: "Wood Screw 5 × 50mm", category: "Screws", price: 0.15, cost_price: 0.08, stock: 4100, min_stock: 500, unit: "pcs", active: true },
-    ],
-    orders: [
-      {
-        id: "o1784950120000",
-        order_number: "SO-1003",
-        sales_person_id: "u3",
-        sales_person_name: "Sales",
-        items: [
-          { product_id: "p11", sku: "ROD-TH-M10-1M", name: "Threaded Rod M10 × 1m", price: 8.5, quantity: 40 },
-          { product_id: "p12", sku: "ROD-TH-M12-1M", name: "Threaded Rod M12 × 1m", price: 12.0, quantity: 25 },
-          { product_id: "p13", sku: "ANCH-SL-M10", name: "Sleeve Anchor M10", price: 1.8, quantity: 200 },
-        ],
-        subtotal: 1000.0,
-        include_vat: true,
-        vat_rate: 18,
-        vat_amount: 180.0,
-        total: 1180.0,
-        status: "pending",
-        created_at: "2026-07-24T11:20:00.000Z",
-      },
-      {
-        id: "o1784884014778",
-        order_number: "SO-1002",
-        sales_person_id: "u3",
-        sales_person_name: "Sales",
-        items: [
-          { product_id: "p1", sku: "BOLT-M10-50", name: "Hex Bolt M10 × 50mm", price: 2.5, quantity: 5500 },
-          { product_id: "p3", sku: "BOLT-M12-50", name: "Hex Bolt M12 × 50mm", price: 3.5, quantity: 2151 },
-          { product_id: "p5", sku: "NUT-M10-ZN", name: "Hex Nut M10 Zinc Plated", price: 0.5, quantity: 2002 },
-        ],
-        subtotal: 22279.5,
-        include_vat: true,
-        vat_rate: 18,
-        vat_amount: 4010.31,
-        total: 26289.81,
-        status: "paid",
-        created_at: "2026-07-24T09:06:54.778Z",
-        paid_at: "2026-07-24T09:09:09.723Z",
-      },
-      {
-        id: "o1784646639666",
-        order_number: "SO-1001",
-        sales_person_id: "u3",
-        sales_person_name: "Sales",
-        items: [
-          { product_id: "p1", sku: "BOLT-M10-50", name: "Hex Bolt M10 × 50mm", price: 2.5, quantity: 1 },
-          { product_id: "p4", sku: "BOLT-M12-75", name: "Hex Bolt M12 × 75mm", price: 4.0, quantity: 1 },
-          { product_id: "p5", sku: "NUT-M10-ZN", name: "Hex Nut M10 Zinc Plated", price: 0.5, quantity: 100 },
-        ],
-        subtotal: 56.5,
-        include_vat: true,
-        vat_rate: 18,
-        vat_amount: 10.17,
-        total: 66.67,
-        status: "completed",
-        created_at: "2026-07-21T15:10:39.666Z",
-        paid_at: "2026-07-21T15:11:00.898Z",
-      },
-    ],
+    products: SEED_PRODUCTS.map((p) => ({ ...p })),
+    orders: SEED_ORDERS.map((o) => ({ ...o })),
+    requisitions: SEED_REQUISITIONS.map((r) => ({ ...r })),
+    proformas: SEED_PROFORMAS.map((p) => ({ ...p })),
   };
 }
 
 function getStaticDb(): StaticDb {
   try {
     const raw = localStorage.getItem(DB_KEY);
-    if (raw) return JSON.parse(raw) as StaticDb;
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<StaticDb>;
+      if (parsed.products && parsed.requisitions && parsed.proformas) {
+        return parsed as StaticDb;
+      }
+    }
   } catch {
     // ignore
   }
@@ -163,7 +102,9 @@ function stripUser(u: StaticUser): PublicStaffUser {
   };
 }
 
-export async function apiLogin(pin: string): Promise<{ ok: boolean; user?: PublicStaffUser; error?: string }> {
+export async function apiLogin(
+  pin: string
+): Promise<{ ok: boolean; user?: PublicStaffUser; error?: string }> {
   if (!IS_STATIC) {
     const res = await fetch("/api/auth", {
       method: "POST",
@@ -171,7 +112,9 @@ export async function apiLogin(pin: string): Promise<{ ok: boolean; user?: Publi
       body: JSON.stringify({ pin }),
     });
     const data = await res.json();
-    return res.ok ? { ok: true, user: data.user } : { ok: false, error: data.error || "Invalid PIN" };
+    return res.ok
+      ? { ok: true, user: data.user }
+      : { ok: false, error: data.error || "Invalid PIN" };
   }
   const db = getStaticDb();
   const sig = simplePinSig(pin);
@@ -226,7 +169,7 @@ export async function apiLoadDashboard(): Promise<{
       products: pRes.ok ? await pRes.json() : [],
       users: uRes.ok ? await uRes.json() : [],
       orders: oRes.ok ? await oRes.json() : [],
-      settings: sRes.ok ? await sRes.json() : seedStaticDb().settings,
+      settings: sRes.ok ? await sRes.json() : { ...SEED_SETTINGS },
     };
   }
   const db = getStaticDb();
@@ -236,6 +179,177 @@ export async function apiLoadDashboard(): Promise<{
     orders: db.orders,
     settings: db.settings,
   };
+}
+
+export async function apiLoadOperations(): Promise<{
+  products: Product[];
+  requisitions: WarehouseRequisition[];
+  proformas: ProformaInvoice[];
+  settings: StoreSettings;
+}> {
+  if (!IS_STATIC) {
+    const [pRes, rRes, pfRes, sRes] = await Promise.all([
+      fetch("/api/products"),
+      fetch("/api/requisitions"),
+      fetch("/api/proformas"),
+      fetch("/api/settings"),
+    ]);
+    return {
+      products: pRes.ok ? await pRes.json() : [],
+      requisitions: rRes.ok ? await rRes.json() : [],
+      proformas: pfRes.ok ? await pfRes.json() : [],
+      settings: sRes.ok ? await sRes.json() : { ...SEED_SETTINGS },
+    };
+  }
+  const db = getStaticDb();
+  return {
+    products: db.products,
+    requisitions: db.requisitions,
+    proformas: db.proformas,
+    settings: db.settings,
+  };
+}
+
+export async function apiCreateRequisition(payload: {
+  source_warehouse: string;
+  destination: string;
+  priority: "Standard" | "Urgent";
+  notes?: string;
+  items: OrderItem[];
+  requested_by?: string;
+}): Promise<{ ok: boolean; data?: WarehouseRequisition; error?: string }> {
+  if (!IS_STATIC) {
+    const res = await fetch("/api/requisitions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    return res.ok ? { ok: true, data } : { ok: false, error: data.error };
+  }
+  const db = getStaticDb();
+  const nextNum = 100 + db.requisitions.length + 1;
+  const totalUnits = payload.items.reduce((s, i) => s + i.quantity, 0);
+  const estimatedValue = Number(
+    payload.items.reduce((s, i) => s + i.price * i.quantity, 0).toFixed(2)
+  );
+  const created: WarehouseRequisition = {
+    id: `wr${Date.now()}`,
+    req_number: `WR-2026-${nextNum}`,
+    source_warehouse: payload.source_warehouse,
+    destination: payload.destination,
+    priority: payload.priority,
+    requested_by: payload.requested_by || "Admin",
+    notes: payload.notes,
+    items: payload.items,
+    total_units: totalUnits,
+    estimated_value: estimatedValue,
+    status: "requested",
+    created_at: new Date().toISOString(),
+  };
+  db.requisitions.unshift(created);
+  saveStaticDb(db);
+  return { ok: true, data: created };
+}
+
+export async function apiUpdateRequisitionStatus(
+  id: string,
+  status: RequisitionStatus
+): Promise<{ ok: boolean; data?: WarehouseRequisition; error?: string }> {
+  if (!IS_STATIC) {
+    const res = await fetch(`/api/requisitions/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status }),
+    });
+    const data = await res.json();
+    return res.ok ? { ok: true, data } : { ok: false, error: data.error };
+  }
+  const db = getStaticDb();
+  const idx = db.requisitions.findIndex((r) => r.id === id);
+  if (idx === -1) return { ok: false, error: "Requisition not found" };
+  db.requisitions[idx] = { ...db.requisitions[idx], status };
+  saveStaticDb(db);
+  return { ok: true, data: db.requisitions[idx] };
+}
+
+export async function apiCreateProforma(payload: {
+  customer_name: string;
+  customer_tin?: string;
+  customer_contact?: string;
+  payment_terms: string;
+  valid_days: number;
+  include_vat: boolean;
+  notes?: string;
+  items: OrderItem[];
+  prepared_by?: string;
+}): Promise<{ ok: boolean; data?: ProformaInvoice; error?: string }> {
+  if (!IS_STATIC) {
+    const res = await fetch("/api/proformas", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    return res.ok ? { ok: true, data } : { ok: false, error: data.error };
+  }
+  const db = getStaticDb();
+  const vatRate = db.settings.vat_rate;
+  const subtotal = Number(
+    payload.items.reduce((s, i) => s + i.price * i.quantity, 0).toFixed(2)
+  );
+  const vatAmount = payload.include_vat
+    ? Number(((subtotal * vatRate) / 100).toFixed(2))
+    : 0;
+  const total = Number((subtotal + vatAmount).toFixed(2));
+  const validUntil = new Date(Date.now() + payload.valid_days * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  const nextNum = 1000 + db.proformas.length + 1;
+  const created: ProformaInvoice = {
+    id: `pi${Date.now()}`,
+    proforma_number: `PI-2026-${nextNum}`,
+    customer_name: payload.customer_name,
+    customer_tin: payload.customer_tin,
+    customer_contact: payload.customer_contact,
+    payment_terms: payload.payment_terms,
+    valid_days: payload.valid_days,
+    valid_until: validUntil,
+    prepared_by: payload.prepared_by || "Admin",
+    notes: payload.notes,
+    items: payload.items,
+    subtotal,
+    include_vat: payload.include_vat,
+    vat_rate: vatRate,
+    vat_amount: vatAmount,
+    total,
+    status: "issued",
+    created_at: new Date().toISOString(),
+  };
+  db.proformas.unshift(created);
+  saveStaticDb(db);
+  return { ok: true, data: created };
+}
+
+export async function apiUpdateProformaStatus(
+  id: string,
+  status: ProformaStatus
+): Promise<{ ok: boolean; data?: ProformaInvoice; error?: string }> {
+  if (!IS_STATIC) {
+    const res = await fetch(`/api/proformas/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status }),
+    });
+    const data = await res.json();
+    return res.ok ? { ok: true, data } : { ok: false, error: data.error };
+  }
+  const db = getStaticDb();
+  const idx = db.proformas.findIndex((p) => p.id === id);
+  if (idx === -1) return { ok: false, error: "Proforma not found" };
+  db.proformas[idx] = { ...db.proformas[idx], status };
+  saveStaticDb(db);
+  return { ok: true, data: db.proformas[idx] };
 }
 
 export async function apiSaveProduct(
@@ -252,7 +366,11 @@ export async function apiSaveProduct(
     return res.ok ? { ok: true, data } : { ok: false, error: data.error };
   }
   const db = getStaticDb();
-  if (db.products.some((p) => p.id !== id && p.sku.toUpperCase() === payload.sku.toUpperCase())) {
+  if (
+    db.products.some(
+      (p) => p.id !== id && p.sku.toUpperCase() === payload.sku.toUpperCase()
+    )
+  ) {
     return { ok: false, error: `SKU "${payload.sku}" already exists` };
   }
   if (id) {
@@ -321,7 +439,10 @@ export async function apiSaveUser(
       (payload.role !== "Admin" || !payload.active) &&
       activeAdmins.length <= 1
     ) {
-      return { ok: false, error: "Cannot demote or disable the last active Admin" };
+      return {
+        ok: false,
+        error: "Cannot demote or disable the last active Admin",
+      };
     }
     db.users[idx] = {
       ...cur,
@@ -383,13 +504,18 @@ export async function apiDeleteUser(
     return { ok: false, error: data.error };
   }
   if (currentUserId === id) {
-    return { ok: false, error: "You cannot delete your own active Admin account" };
+    return {
+      ok: false,
+      error: "You cannot delete your own active Admin account",
+    };
   }
   const db = getStaticDb();
   const idx = db.users.findIndex((u) => u.id === id);
   if (idx === -1) return { ok: false, error: "User not found" };
   const target = db.users[idx];
-  const remainingAdmins = db.users.filter((u) => u.id !== id && u.role === "Admin" && u.active);
+  const remainingAdmins = db.users.filter(
+    (u) => u.id !== id && u.role === "Admin" && u.active
+  );
   if (target.role === "Admin" && remainingAdmins.length === 0) {
     return { ok: false, error: "Cannot delete the last active Admin" };
   }
@@ -436,7 +562,11 @@ export async function apiSaveSettings(
     const data = await res.json();
     return res.ok ? { ok: true, data } : { ok: false, error: data.error };
   }
-  if (!Number.isFinite(settings.vat_rate) || settings.vat_rate < 0 || settings.vat_rate > 50) {
+  if (
+    !Number.isFinite(settings.vat_rate) ||
+    settings.vat_rate < 0 ||
+    settings.vat_rate > 50
+  ) {
     return { ok: false, error: "VAT rate must be between 0% and 50%" };
   }
   const db = getStaticDb();
