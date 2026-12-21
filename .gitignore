@@ -5,3 +5,6 @@ out/
 data/*.db-wal
 data/*.db-shm
 .env*.local
+
+__pycache__/
+*.pyc
