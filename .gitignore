@@ -2,4 +2,6 @@ node_modules/
 .next/
 out/
 .data/
+data/*.db-wal
+data/*.db-shm
 .env*.local

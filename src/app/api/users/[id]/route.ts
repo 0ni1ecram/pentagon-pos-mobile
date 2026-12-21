@@ -1,6 +1,12 @@
 import { NextResponse } from "next/server";
-import { hashPin, requireAdmin, verifyPin } from "@/lib/auth";
-import { readDb, toPublicUser, writeDb } from "@/lib/store";
+import { hashPin, requireAdmin } from "@/lib/auth";
+import {
+  dbDeleteUser,
+  dbGetUser,
+  dbListUsers,
+  dbUpdateUser,
+  toPublicUser,
+} from "@/lib/db";
 import type { Role } from "@/lib/types";
 
 const VALID_ROLES: Role[] = ["Admin", "Cashier", "SalesPerson"];
@@ -12,6 +18,11 @@ export async function PUT(
   const auth = requireAdmin();
   if (auth.error) return auth.error;
 
+  const current = dbGetUser(params.id);
+  if (!current) {
+    return NextResponse.json({ error: "User not found" }, { status: 404 });
+  }
+
   let body: { name?: string; role?: Role; pin_code?: string; active?: boolean };
   try {
     body = await req.json();
@@ -19,51 +30,46 @@ export async function PUT(
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
-  const db = readDb();
-  const idx = db.users.findIndex((u) => u.id === params.id);
-  if (idx === -1) {
-    return NextResponse.json({ error: "User not found" }, { status: 404 });
-  }
-
-  const current = db.users[idx];
-  const name = body.name !== undefined ? String(body.name).trim() : current.name;
-  const role = body.role !== undefined ? body.role : current.role;
-  const active = body.active !== undefined ? Boolean(body.active) : current.active;
-
-  if (!name) return NextResponse.json({ error: "Staff name is required" }, { status: 400 });
-  if (!VALID_ROLES.includes(role)) {
+  const nextRole = body.role ?? current.role;
+  const nextActive = body.active ?? current.active;
+  if (!VALID_ROLES.includes(nextRole)) {
     return NextResponse.json({ error: "Invalid role" }, { status: 400 });
   }
 
-  const activeAdmins = db.users.filter((u) => u.role === "Admin" && u.active);
-  const wouldRemoveLastAdmin =
+  const allUsers = dbListUsers();
+  const activeAdmins = allUsers.filter((u) => u.role === "Admin" && u.active);
+  if (
     current.role === "Admin" &&
     current.active &&
-    (role !== "Admin" || !active) &&
-    activeAdmins.length <= 1;
-
-  if (wouldRemoveLastAdmin) {
+    (nextRole !== "Admin" || !nextActive) &&
+    activeAdmins.length <= 1
+  ) {
     return NextResponse.json(
       { error: "Cannot demote or disable the last active Admin" },
       { status: 400 }
     );
   }
 
-  let pinHash = current.pin_hash;
-  if (body.pin_code !== undefined && String(body.pin_code).trim() !== "") {
+  let nextPinHash = current.pin_hash;
+  if (body.pin_code) {
     const pin = String(body.pin_code).trim();
     if (!/^\d{4}$/.test(pin)) {
-      return NextResponse.json({ error: "New PIN must be exactly 4 digits" }, { status: 400 });
+      return NextResponse.json({ error: "PIN must be exactly 4 digits" }, { status: 400 });
     }
-    if (db.users.some((u) => u.id !== params.id && verifyPin(pin, u.pin_hash))) {
+    nextPinHash = hashPin(pin);
+    if (allUsers.some((u) => u.id !== params.id && u.pin_hash === nextPinHash)) {
       return NextResponse.json({ error: "That 4-digit PIN is already in use" }, { status: 409 });
     }
-    pinHash = hashPin(pin);
   }
 
-  db.users[idx] = { ...current, name, role, active, pin_hash: pinHash };
-  writeDb(db);
-  return NextResponse.json(toPublicUser(db.users[idx]));
+  const updated = dbUpdateUser({
+    ...current,
+    name: body.name !== undefined ? String(body.name).trim() || current.name : current.name,
+    role: nextRole,
+    active: nextActive,
+    pin_hash: nextPinHash,
+  });
+  return NextResponse.json(toPublicUser(updated));
 }
 
 export async function DELETE(
@@ -80,14 +86,12 @@ export async function DELETE(
     );
   }
 
-  const db = readDb();
-  const idx = db.users.findIndex((u) => u.id === params.id);
-  if (idx === -1) {
+  const target = dbGetUser(params.id);
+  if (!target) {
     return NextResponse.json({ error: "User not found" }, { status: 404 });
   }
 
-  const target = db.users[idx];
-  const remainingAdmins = db.users.filter(
+  const remainingAdmins = dbListUsers().filter(
     (u) => u.id !== params.id && u.role === "Admin" && u.active
   );
   if (target.role === "Admin" && remainingAdmins.length === 0) {
@@ -97,7 +101,6 @@ export async function DELETE(
     );
   }
 
-  db.users.splice(idx, 1);
-  writeDb(db);
+  dbDeleteUser(params.id);
   return NextResponse.json({ ok: true });
 }

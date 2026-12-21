@@ -37,6 +37,7 @@ import {
   apiLoadDashboard,
   apiLogout,
   apiMe,
+  apiQueryProducts,
   apiSaveProduct,
   apiSaveSettings,
   apiSaveUser,
@@ -103,6 +104,8 @@ export default function AdminPage() {
   const [loading, setLoading] = useState(true);
 
   const [products, setProducts] = useState<Product[]>([]);
+  const [totalProducts, setTotalProducts] = useState(0);
+  const [allCategories, setAllCategories] = useState<string[]>([]);
   const [users, setUsers] = useState<PublicStaffUser[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [settings, setSettings] = useState<StoreSettings>({
@@ -160,6 +163,8 @@ export default function AdminPage() {
 
       const data = await apiLoadDashboard();
       setProducts(data.products);
+      setTotalProducts(data.totalProducts);
+      setAllCategories(data.categories);
       setUsers(data.users);
       setOrders(data.orders);
       setSettings(data.settings);
@@ -174,19 +179,32 @@ export default function AdminPage() {
     loadAll();
   }, [loadAll]);
 
+  // Live SQLite search/filter for Products tab
+  useEffect(() => {
+    if (loading || tab !== "products") return;
+    const t = setTimeout(async () => {
+      const res = await apiQueryProducts({
+        q: query,
+        category: categoryFilter,
+        status: productStatusFilter,
+        sort: productSort,
+        page: 1,
+        limit: 100,
+      });
+      setProducts(res.items);
+      setTotalProducts(res.total);
+      if (res.categories.length) setAllCategories(res.categories);
+    }, 180);
+    return () => clearTimeout(t);
+  }, [query, categoryFilter, productStatusFilter, productSort, tab, loading]);
+
   const logout = async () => {
     await apiLogout();
     router.replace("/");
   };
 
   // Derived metrics
-  const categories = useMemo(() => {
-    const set = new Set<string>();
-    products.forEach((p) => {
-      if (p.category) set.add(p.category);
-    });
-    return Array.from(set).sort();
-  }, [products]);
+  const categories = allCategories;
 
   const lowStockProducts = useMemo(
     () => products.filter((p) => p.active && p.stock <= p.min_stock),
@@ -722,7 +740,7 @@ export default function AdminPage() {
                 </div>
                 <div className="px-2">
                   <p className="text-sm font-extrabold text-wm-ink">
-                    {products.filter((p) => p.active).length}/{products.length}
+                    {totalProducts.toLocaleString()}
                   </p>
                   <p className="text-[11px] text-wm-muted mt-0.5">Active SKUs</p>
                 </div>
@@ -878,7 +896,7 @@ export default function AdminPage() {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <h2 className="text-sm font-bold text-wm-ink">
-                  Products ({filteredProducts.length})
+                  Products ({totalProducts.toLocaleString()})
                 </h2>
                 {productStatusFilter !== "all" && (
                   <button

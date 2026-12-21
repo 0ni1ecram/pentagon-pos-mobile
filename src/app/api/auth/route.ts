@@ -1,16 +1,22 @@
 import { NextResponse } from "next/server";
-import { createSessionToken, SESSION_COOKIE, verifyPin } from "@/lib/auth";
-import { readDb, toPublicUser } from "@/lib/store";
+import {
+  createSessionToken,
+  SESSION_COOKIE,
+  verifyPin,
+} from "@/lib/auth";
+import { dbListUsers, toPublicUser } from "@/lib/db";
 
 const failedAttempts = new Map<string, { count: number; resetAt: number }>();
+const MAX_ATTEMPTS = 8;
+const WINDOW_MS = 1000 * 60 * 5;
 
 export async function POST(req: Request) {
   const ip = req.headers.get("x-forwarded-for") || "local";
   const now = Date.now();
-  const bucket = failedAttempts.get(ip);
-  if (bucket && bucket.resetAt > now && bucket.count >= 8) {
+  const entry = failedAttempts.get(ip);
+  if (entry && entry.resetAt > now && entry.count >= MAX_ATTEMPTS) {
     return NextResponse.json(
-      { error: "Too many PIN attempts. Please wait a minute." },
+      { error: "Too many failed PIN attempts. Try again in 5 minutes." },
       { status: 429 }
     );
   }
@@ -19,28 +25,32 @@ export async function POST(req: Request) {
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
   const pin = String(body.pin || "").trim();
   if (!/^\d{4}$/.test(pin)) {
     return NextResponse.json(
-      { error: "Enter a valid 4-digit PIN" },
+      { error: "PIN must be exactly 4 digits" },
       { status: 400 }
     );
   }
 
-  const db = readDb();
-  const user = db.users.find((u) => u.active && verifyPin(pin, u.pin_hash));
-  if (!user) {
-    const nextCount = bucket && bucket.resetAt > now ? bucket.count + 1 : 1;
-    failedAttempts.set(ip, { count: nextCount, resetAt: now + 60_000 });
-    return NextResponse.json({ error: "Invalid or disabled PIN" }, { status: 401 });
+  const users = dbListUsers();
+  const matched = users.find((u) => u.active && verifyPin(pin, u.pin_hash));
+  if (!matched) {
+    const nextCount = entry && entry.resetAt > now ? entry.count + 1 : 1;
+    failedAttempts.set(ip, { count: nextCount, resetAt: now + WINDOW_MS });
+    return NextResponse.json(
+      { error: "Invalid or disabled PIN" },
+      { status: 401 }
+    );
   }
 
   failedAttempts.delete(ip);
-  const pub = toPublicUser(user);
+  const pub = toPublicUser(matched);
   const token = createSessionToken(pub);
+
   const res = NextResponse.json({ user: pub });
   res.cookies.set(SESSION_COOKIE, token, {
     httpOnly: true,

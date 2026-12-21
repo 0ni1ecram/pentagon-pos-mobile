@@ -8,9 +8,12 @@ import {
   SEED_SETTINGS,
 } from "./seedData";
 import type {
+  Customer,
   Order,
   OrderItem,
   OrderStatus,
+  PaginatedProducts,
+  PaginatedProformas,
   Product,
   ProformaInvoice,
   ProformaStatus,
@@ -152,21 +155,129 @@ export async function apiLogout(): Promise<void> {
   sessionStorage.removeItem(SESSION_KEY);
 }
 
+export async function apiQueryProducts(opts: {
+  q?: string;
+  category?: string;
+  godown?: string;
+  status?: "all" | "active" | "disabled" | "low_stock";
+  sort?: string;
+  page?: number;
+  limit?: number;
+} = {}): Promise<PaginatedProducts> {
+  if (!IS_STATIC) {
+    const sp = new URLSearchParams();
+    if (opts.q) sp.set("q", opts.q);
+    if (opts.category && opts.category !== "All") sp.set("category", opts.category);
+    if (opts.godown && opts.godown !== "All") sp.set("godown", opts.godown);
+    if (opts.status && opts.status !== "all") sp.set("status", opts.status);
+    if (opts.sort) sp.set("sort", opts.sort);
+    sp.set("page", String(opts.page || 1));
+    sp.set("limit", String(opts.limit || 50));
+    const res = await fetch(`/api/products?${sp.toString()}`);
+    if (res.ok) return await res.json();
+    return { items: [], total: 0, page: 1, limit: 50, categories: [], godowns: [] };
+  }
+  const db = getStaticDb();
+  const q = (opts.q || "").trim().toLowerCase();
+  const filtered = db.products.filter((p) => {
+    if (opts.category && opts.category !== "All" && p.category !== opts.category) return false;
+    if (opts.godown && opts.godown !== "All" && (p.godown || "Godown-A") !== opts.godown) return false;
+    if (opts.status === "active" && !p.active) return false;
+    if (opts.status === "disabled" && p.active) return false;
+    if (opts.status === "low_stock" && (!p.active || p.stock > p.min_stock)) return false;
+    if (q && !p.name.toLowerCase().includes(q) && !p.sku.toLowerCase().includes(q) && !p.category.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  const page = opts.page || 1;
+  const limit = opts.limit || 50;
+  const start = (page - 1) * limit;
+  const categories = Array.from(new Set(db.products.map((p) => p.category))).sort();
+  const godowns = Array.from(new Set(db.products.map((p) => p.godown || "Godown-A"))).sort();
+  return {
+    items: filtered.slice(start, start + limit),
+    total: filtered.length,
+    page,
+    limit,
+    categories,
+    godowns,
+  };
+}
+
+export async function apiQueryProformas(opts: {
+  q?: string;
+  page?: number;
+  limit?: number;
+} = {}): Promise<PaginatedProformas> {
+  if (!IS_STATIC) {
+    const sp = new URLSearchParams();
+    if (opts.q) sp.set("q", opts.q);
+    sp.set("page", String(opts.page || 1));
+    sp.set("limit", String(opts.limit || 25));
+    const res = await fetch(`/api/proformas?${sp.toString()}`);
+    if (res.ok) return await res.json();
+    return { items: [], total: 0, page: 1, limit: 25 };
+  }
+  const db = getStaticDb();
+  const q = (opts.q || "").trim().toLowerCase();
+  const filtered = db.proformas.filter(
+    (pf) =>
+      !q ||
+      pf.proforma_number.toLowerCase().includes(q) ||
+      pf.customer_name.toLowerCase().includes(q) ||
+      pf.prepared_by.toLowerCase().includes(q)
+  );
+  const page = opts.page || 1;
+  const limit = opts.limit || 25;
+  const start = (page - 1) * limit;
+  return {
+    items: filtered.slice(start, start + limit),
+    total: filtered.length,
+    page,
+    limit,
+  };
+}
+
+export async function apiQueryCustomers(q?: string): Promise<Customer[]> {
+  if (!IS_STATIC) {
+    const sp = new URLSearchParams();
+    if (q) sp.set("q", q);
+    sp.set("limit", "15");
+    const res = await fetch(`/api/customers?${sp.toString()}`);
+    return res.ok ? await res.json() : [];
+  }
+  const db = getStaticDb();
+  const names = Array.from(new Set(db.proformas.map((p) => p.customer_name)));
+  const ql = (q || "").trim().toLowerCase();
+  return names
+    .filter((n) => !ql || n.toLowerCase().includes(ql))
+    .slice(0, 15)
+    .map((name, idx) => ({
+      id: `cust_${idx}`,
+      name,
+      proforma_count: db.proformas.filter((p) => p.customer_name === name).length,
+      total_value: 0,
+    }));
+}
+
 export async function apiLoadDashboard(): Promise<{
   products: Product[];
+  totalProducts: number;
+  categories: string[];
   users: PublicStaffUser[];
   orders: Order[];
   settings: StoreSettings;
 }> {
   if (!IS_STATIC) {
-    const [pRes, uRes, oRes, sRes] = await Promise.all([
-      fetch("/api/products"),
+    const [pPage, uRes, oRes, sRes] = await Promise.all([
+      apiQueryProducts({ page: 1, limit: 100, sort: "popular" }),
       fetch("/api/users"),
       fetch("/api/orders"),
       fetch("/api/settings"),
     ]);
     return {
-      products: pRes.ok ? await pRes.json() : [],
+      products: pPage.items,
+      totalProducts: pPage.total,
+      categories: pPage.categories,
       users: uRes.ok ? await uRes.json() : [],
       orders: oRes.ok ? await oRes.json() : [],
       settings: sRes.ok ? await sRes.json() : { ...SEED_SETTINGS },
@@ -175,6 +286,8 @@ export async function apiLoadDashboard(): Promise<{
   const db = getStaticDb();
   return {
     products: db.products,
+    totalProducts: db.products.length,
+    categories: Array.from(new Set(db.products.map((p) => p.category))).sort(),
     users: db.users.map(stripUser),
     orders: db.orders,
     settings: db.settings,
@@ -182,30 +295,30 @@ export async function apiLoadDashboard(): Promise<{
 }
 
 export async function apiLoadOperations(): Promise<{
-  products: Product[];
+  products: PaginatedProducts;
   requisitions: WarehouseRequisition[];
-  proformas: ProformaInvoice[];
+  proformas: PaginatedProformas;
   settings: StoreSettings;
 }> {
   if (!IS_STATIC) {
-    const [pRes, rRes, pfRes, sRes] = await Promise.all([
-      fetch("/api/products"),
+    const [pPage, rRes, pfPage, sRes] = await Promise.all([
+      apiQueryProducts({ status: "active", page: 1, limit: 40, sort: "popular" }),
       fetch("/api/requisitions"),
-      fetch("/api/proformas"),
+      apiQueryProformas({ page: 1, limit: 25 }),
       fetch("/api/settings"),
     ]);
     return {
-      products: pRes.ok ? await pRes.json() : [],
+      products: pPage,
       requisitions: rRes.ok ? await rRes.json() : [],
-      proformas: pfRes.ok ? await pfRes.json() : [],
+      proformas: pfPage,
       settings: sRes.ok ? await sRes.json() : { ...SEED_SETTINGS },
     };
   }
   const db = getStaticDb();
   return {
-    products: db.products,
+    products: await apiQueryProducts({ status: "active", page: 1, limit: 40 }),
     requisitions: db.requisitions,
-    proformas: db.proformas,
+    proformas: await apiQueryProformas({ page: 1, limit: 25 }),
     settings: db.settings,
   };
 }

@@ -37,11 +37,15 @@ import {
   apiLoadOperations,
   apiLogout,
   apiMe,
+  apiQueryCustomers,
+  apiQueryProducts,
+  apiQueryProformas,
   apiUpdateProformaStatus,
   apiUpdateRequisitionStatus,
 } from "@/lib/clientApi";
 import { formatMoney, formatShortDate } from "@/lib/format";
 import type {
+  Customer,
   OrderItem,
   Product,
   ProformaInvoice,
@@ -53,7 +57,7 @@ import type {
 
 type OpsTab = "catalog" | "warehouse" | "proformas";
 type DraftMode = "warehouse" | "proforma";
-type SortBy = "name_asc" | "price_asc" | "price_desc" | "stock_asc";
+type SortBy = "popular" | "name_asc" | "price_asc" | "price_desc" | "stock_asc";
 
 const WAREHOUSES = [
   "Godown-A (Main)",
@@ -81,8 +85,18 @@ export default function HardwareOpsPage() {
   const [tab, setTab] = useState<OpsTab>("catalog");
 
   const [products, setProducts] = useState<Product[]>([]);
+  const [totalProducts, setTotalProducts] = useState(0);
+  const [productPage, setProductPage] = useState(1);
+  const [loadingMoreProducts, setLoadingMoreProducts] = useState(false);
+  const [categories, setCategories] = useState<string[]>([]);
+  const [godowns, setGodowns] = useState<string[]>([]);
+
   const [requisitions, setRequisitions] = useState<WarehouseRequisition[]>([]);
   const [proformas, setProformas] = useState<ProformaInvoice[]>([]);
+  const [totalProformas, setTotalProformas] = useState(0);
+  const [proformaPage, setProformaPage] = useState(1);
+  const [loadingMoreProformas, setLoadingMoreProformas] = useState(false);
+  const [customerSuggestions, setCustomerSuggestions] = useState<Customer[]>([]);
   const [settings, setSettings] = useState<StoreSettings>({
     store_name: "Pentagon POS",
     branch_name: "Main Hardware Branch",
@@ -96,7 +110,7 @@ export default function HardwareOpsPage() {
   const [query, setQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("All");
   const [godownFilter, setGodownFilter] = useState("All");
-  const [sortBy, setSortBy] = useState<SortBy>("name_asc");
+  const [sortBy, setSortBy] = useState<SortBy>("popular");
   const [hidePrices, setHidePrices] = useState(false);
   const [showInclVat, setShowInclVat] = useState(false);
   const [viewMode, setViewMode] = useState<"list" | "grid">("list");
@@ -147,9 +161,15 @@ export default function HardwareOpsPage() {
       }
       setMe(user);
       const data = await apiLoadOperations();
-      setProducts(data.products.filter((p) => p.active));
+      setProducts(data.products.items);
+      setTotalProducts(data.products.total);
+      setProductPage(1);
+      setCategories(data.products.categories);
+      setGodowns(data.products.godowns);
       setRequisitions(data.requisitions);
-      setProformas(data.proformas);
+      setProformas(data.proformas.items);
+      setTotalProformas(data.proformas.total);
+      setProformaPage(1);
       setSettings(data.settings);
     } catch {
       showToast("err", "Failed to load operations catalog");
@@ -162,52 +182,83 @@ export default function HardwareOpsPage() {
     loadOps();
   }, [loadOps]);
 
+  // Live SQLite-backed search/filter for products
+  useEffect(() => {
+    if (loading) return;
+    const t = setTimeout(async () => {
+      if (tab === "proformas") {
+        const res = await apiQueryProformas({ q: query, page: 1, limit: 25 });
+        setProformas(res.items);
+        setTotalProformas(res.total);
+        setProformaPage(1);
+      } else {
+        const res = await apiQueryProducts({
+          q: query,
+          category: categoryFilter,
+          godown: godownFilter,
+          status: "active",
+          sort: sortBy,
+          page: 1,
+          limit: 40,
+        });
+        setProducts(res.items);
+        setTotalProducts(res.total);
+        setProductPage(1);
+        if (res.categories.length) setCategories(res.categories);
+        if (res.godowns.length) setGodowns(res.godowns);
+      }
+    }, 180);
+    return () => clearTimeout(t);
+  }, [query, categoryFilter, godownFilter, sortBy, tab, loading]);
+
+  // Customer autocomplete from SQLite customers table (681 imported customers)
+  useEffect(() => {
+    if (!draftOpen || draftMode !== "proforma") return;
+    const t = setTimeout(async () => {
+      const list = await apiQueryCustomers(customerName);
+      setCustomerSuggestions(list);
+    }, 150);
+    return () => clearTimeout(t);
+  }, [customerName, draftOpen, draftMode]);
+
+  const loadMoreProducts = async () => {
+    setLoadingMoreProducts(true);
+    try {
+      const next = productPage + 1;
+      const res = await apiQueryProducts({
+        q: query,
+        category: categoryFilter,
+        godown: godownFilter,
+        status: "active",
+        sort: sortBy,
+        page: next,
+        limit: 40,
+      });
+      setProducts((prev) => [...prev, ...res.items]);
+      setProductPage(next);
+    } finally {
+      setLoadingMoreProducts(false);
+    }
+  };
+
+  const loadMoreProformas = async () => {
+    setLoadingMoreProformas(true);
+    try {
+      const next = proformaPage + 1;
+      const res = await apiQueryProformas({ q: query, page: next, limit: 25 });
+      setProformas((prev) => [...prev, ...res.items]);
+      setProformaPage(next);
+    } finally {
+      setLoadingMoreProformas(false);
+    }
+  };
+
   const logout = async () => {
     await apiLogout();
     router.replace("/");
   };
 
-  // Derived lists
-  const categories = useMemo(() => {
-    const s = new Set<string>();
-    products.forEach((p) => {
-      if (p.category) s.add(p.category);
-    });
-    return Array.from(s).sort();
-  }, [products]);
-
-  const godowns = useMemo(() => {
-    const s = new Set<string>();
-    products.forEach((p) => {
-      if (p.godown) s.add(p.godown);
-    });
-    return Array.from(s).sort();
-  }, [products]);
-
-  const filteredProducts = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    let list = products.filter((p) => {
-      if (categoryFilter !== "All" && p.category !== categoryFilter) return false;
-      if (godownFilter !== "All" && (p.godown || "Godown-A") !== godownFilter) return false;
-      if (
-        q &&
-        !p.name.toLowerCase().includes(q) &&
-        !p.sku.toLowerCase().includes(q) &&
-        !p.category.toLowerCase().includes(q) &&
-        !(p.spec || "").toLowerCase().includes(q)
-      ) {
-        return false;
-      }
-      return true;
-    });
-    list = [...list].sort((a, b) => {
-      if (sortBy === "price_asc") return a.price - b.price;
-      if (sortBy === "price_desc") return b.price - a.price;
-      if (sortBy === "stock_asc") return a.stock - b.stock;
-      return a.name.localeCompare(b.name);
-    });
-    return list;
-  }, [products, query, categoryFilter, godownFilter, sortBy]);
+  const filteredProducts = products;
 
   // Draft item helpers
   const getQty = (productId: string) =>
@@ -318,6 +369,7 @@ export default function HardwareOpsPage() {
         return;
       }
       setProformas((prev) => [res.data!, ...prev]);
+      setTotalProformas((n) => n + 1);
       setDraftItems([]);
       setCustomerName("");
       setCustomerTin("");
@@ -501,11 +553,12 @@ export default function HardwareOpsPage() {
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
-                if (tab !== "catalog" && e.target.value.trim()) {
-                  setTab("catalog");
-                }
               }}
-              placeholder="Search hardware, size (10x100), SKU..."
+              placeholder={
+                tab === "proformas"
+                  ? "Search QT number, customer, or owner..."
+                  : "Search 17,000+ hardware items or SKU..."
+              }
               aria-label="Search internal hardware catalog"
               className="w-full text-sm text-wm-ink placeholder:text-gray-400 bg-transparent focus:outline-none"
             />
@@ -614,7 +667,7 @@ export default function HardwareOpsPage() {
             {/* Controls Row: Count + Hide Prices + VAT + List/Grid */}
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-bold text-wm-ink">
-                {filteredProducts.length} items
+                {totalProducts.toLocaleString()} items
               </span>
 
               <div className="flex items-center gap-1.5">
@@ -849,6 +902,19 @@ export default function HardwareOpsPage() {
                 })}
               </div>
             )}
+
+            {products.length < totalProducts && (
+              <button
+                type="button"
+                disabled={loadingMoreProducts}
+                onClick={loadMoreProducts}
+                className="w-full h-11 rounded-full bg-white border border-wm-ink text-wm-ink text-xs font-bold active:bg-gray-100 disabled:opacity-50"
+              >
+                {loadingMoreProducts
+                  ? "Loading..."
+                  : `Load more (${products.length.toLocaleString()} of ${totalProducts.toLocaleString()})`}
+              </button>
+            )}
           </>
         ) : tab === "warehouse" ? (
           /* ================= WAREHOUSE REQUISITIONS TAB ================= */
@@ -941,7 +1007,7 @@ export default function HardwareOpsPage() {
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-wm-ink">
-                  Proforma Invoices ({proformas.length})
+                  Proforma Invoices ({totalProformas.toLocaleString()})
                 </h2>
                 <p className="text-xs text-wm-muted">
                   Print, share, or convert to warehouse dispatch
@@ -1016,6 +1082,19 @@ export default function HardwareOpsPage() {
                 </div>
               ))}
             </div>
+
+            {proformas.length < totalProformas && (
+              <button
+                type="button"
+                disabled={loadingMoreProformas}
+                onClick={loadMoreProformas}
+                className="w-full h-11 rounded-full bg-white border border-wm-ink text-wm-ink text-xs font-bold active:bg-gray-100 disabled:opacity-50"
+              >
+                {loadingMoreProformas
+                  ? "Loading..."
+                  : `Load more (${proformas.length.toLocaleString()} of ${totalProformas.toLocaleString()})`}
+              </button>
+            )}
           </>
         )}
       </main>
@@ -1141,6 +1220,7 @@ export default function HardwareOpsPage() {
             <div className="space-y-1.5">
               {(
                 [
+                  ["popular", "Most Quoted (Default)"],
                   ["name_asc", "Name (A → Z)"],
                   ["price_asc", "Price (Low → High)"],
                   ["price_desc", "Price (High → Low)"],
@@ -1369,9 +1449,27 @@ export default function HardwareOpsPage() {
                 <input
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
-                  placeholder="e.g. Kagera Civil Contractors Ltd"
+                  placeholder="Type to search 680+ customers..."
                   className="w-full h-11 px-3.5 rounded-xl border border-gray-300 text-sm"
                 />
+                {customerSuggestions.length > 0 && (
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {customerSuggestions.slice(0, 5).map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => {
+                          setCustomerName(c.name);
+                          if (c.tin) setCustomerTin(c.tin);
+                          if (c.contact) setCustomerContact(c.contact);
+                        }}
+                        className="text-[10px] px-2.5 py-1 rounded-full bg-wm-blueSoft text-wm-blue font-semibold active:bg-wm-blue active:text-white truncate max-w-full"
+                      >
+                        {c.name} ({c.proforma_count})
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-2.5">

@@ -14,6 +14,33 @@ export interface Product {
   min_stock: number;
   unit: string;
   active: boolean;
+  times_quoted?: number;
+}
+
+export interface Customer {
+  id: string;
+  name: string;
+  tin?: string;
+  contact?: string;
+  proforma_count: number;
+  total_value: number;
+  last_proforma_at?: string;
+}
+
+export interface PaginatedProducts {
+  items: Product[];
+  total: number;
+  page: number;
+  limit: number;
+  categories: string[];
+  godowns: string[];
+}
+
+export interface PaginatedProformas {
+  items: ProformaInvoice[];
+  total: number;
+  page: number;
+  limit: number;
 }
 
 export interface StaffUserRecord {
